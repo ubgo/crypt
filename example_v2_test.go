@@ -43,6 +43,26 @@ func ExampleNewKeyRing() {
 	// Output: old data | new data
 }
 
+// ExampleSealedKeyID finds a value still sealed with a retired key and
+// moves it to the active key with Reseal.
+func ExampleSealedKeyID() {
+	ring, _ := crypt.NewKeyRing("2025", bytes.Repeat([]byte{0x01}, crypt.AEADKeySize))
+	aad := []byte("users:42:email")
+	stored, _ := ring.Seal([]byte("alice@example.com"), aad)
+
+	// Rotate in the running process: no restart, no lock needed.
+	_ = ring.Add("2026", bytes.Repeat([]byte{0x02}, crypt.AEADKeySize))
+	_ = ring.SetActive("2026")
+
+	kid, err := crypt.SealedKeyID(stored)
+	if errors.Is(err, crypt.ErrNoKeyID) || (err == nil && kid != ring.ActiveKid()) {
+		stored, _ = ring.Reseal(stored, aad)
+	}
+	kid, _ = crypt.SealedKeyID(stored)
+	fmt.Println(kid)
+	// Output: 2026
+}
+
 // ExampleSealChaCha20 shows the AES-NI-free AEAD alternative.
 func ExampleSealChaCha20() {
 	key := bytes.Repeat([]byte{0x42}, crypt.AEADKeySize)

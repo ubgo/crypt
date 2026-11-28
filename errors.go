@@ -45,4 +45,10 @@ var (
 	// string cannot be parsed (not a valid PHC string, unsupported
 	// algorithm, or malformed parameters).
 	ErrInvalidPasswordHash = errors.New("crypt: invalid password hash format")
+
+	// ErrNoKeyID is returned by SealedKeyID for a well-formed
+	// AES-256-GCM value (version 0x01) that carries no key id. A
+	// KeyRing can still open such a value (it tries every key), so in
+	// a rotation job it means "re-seal this value".
+	ErrNoKeyID = errors.New("crypt: ciphertext carries no key id")
 )

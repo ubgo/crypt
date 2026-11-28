@@ -108,7 +108,11 @@
 //   - Use [KeyRing] for restart-free rotation. Writes use the active
 //     key; reads dispatch by the kid embedded in each ciphertext, so old
 //     data stays readable during the migration window. This is the right
-//     tool for compliance rotation and compromise response.
+//     tool for compliance rotation and compromise response. A KeyRing
+//     may be changed (Add, SetActive, Remove) while other goroutines
+//     use it, so rotation needs no restart. [SealedKeyID] reports which
+//     key sealed a value without opening it, and [KeyRing.Reseal] moves
+//     a value to the active key.
 //   - Or swap a whole Sealer at a safe boundary via
 //     sync/atomic.Pointer[Sealer]. Cheap and race-free, but a single
 //     key only — old ciphertext is not readable after the swap unless

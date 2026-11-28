@@ -188,3 +188,48 @@ func BenchmarkEncryptCBC_1KB(b *testing.B) {
 		_, _ = EncryptCBC(key, pt)
 	}
 }
+
+func BenchmarkKeyRing_Seal_1KB(b *testing.B) {
+	ring, err := NewKeyRing("v1", benchKey(b))
+	if err != nil {
+		b.Fatal(err)
+	}
+	pt := bytes.Repeat([]byte{0x42}, 1024)
+	b.SetBytes(int64(len(pt)))
+	b.ResetTimer()
+	for range b.N {
+		_, _ = ring.Seal(pt, nil)
+	}
+}
+
+func BenchmarkKeyRing_Open_1KB(b *testing.B) {
+	ring, err := NewKeyRing("v1", benchKey(b))
+	if err != nil {
+		b.Fatal(err)
+	}
+	pt := bytes.Repeat([]byte{0x42}, 1024)
+	ct, _ := ring.Seal(pt, nil)
+	b.SetBytes(int64(len(pt)))
+	b.ResetTimer()
+	for range b.N {
+		_, _ = ring.Open(ct, nil)
+	}
+}
+
+// BenchmarkKeyRing_Open_1KB_Parallel measures the read path from
+// many goroutines at once; it takes no lock, so it scales with cores.
+func BenchmarkKeyRing_Open_1KB_Parallel(b *testing.B) {
+	ring, err := NewKeyRing("v1", benchKey(b))
+	if err != nil {
+		b.Fatal(err)
+	}
+	pt := bytes.Repeat([]byte{0x42}, 1024)
+	ct, _ := ring.Seal(pt, nil)
+	b.SetBytes(int64(len(pt)))
+	b.ResetTimer()
+	b.RunParallel(func(pb *testing.PB) {
+		for pb.Next() {
+			_, _ = ring.Open(ct, nil)
+		}
+	})
+}

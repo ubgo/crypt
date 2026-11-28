@@ -209,6 +209,8 @@ func (r *KeyRing) SetActive(kid string) error
 func (r *KeyRing) ActiveKid() string
 func (r *KeyRing) Seal(plaintext, aad []byte) (string, error)
 func (r *KeyRing) Open(ciphertext string, aad []byte) ([]byte, error)
+func (r *KeyRing) Reseal(ciphertext string, aad []byte) (string, error) // open with any ring key, seal with the active key
+func SealedKeyID(ciphertext string) (string, error)                    // kid of a KeyRing value, without opening it
 
 // Time-locked tokens (embedded expiry; ErrExpired sentinel)
 func IssueToken(key, payload []byte, ttl time.Duration, aad []byte) (string, error)
@@ -248,8 +250,33 @@ A few questions come up often enough to answer here, since the choices are delib
 
 **"Then how do I rotate keys?"** Pick by need:
 
-- **`KeyRing`** — restart-free rotation with a grace window. Writes use the active key; reads dispatch by the `kid` embedded in each ciphertext, so old data stays readable while it migrates. This is the right tool for compliance rotation and compromise response.
+- **`KeyRing`** — restart-free rotation with a grace window. Writes use the active key; reads dispatch by the `kid` embedded in each ciphertext, so old data stays readable while it migrates. This is the right tool for compliance rotation and compromise response. A ring is safe for concurrent use *while it changes*: `Add`, `SetActive` and `Remove` may run while other goroutines `Seal`/`Open`, so you can rotate in a running process. Reads take no lock (one atomic load of an immutable snapshot).
 - **Swap the whole `Sealer`** at a safe boundary (e.g. config reload) behind `atomic.Pointer[Sealer]`. Cheap and race-free, but single-key only — old ciphertext isn't readable after the swap unless you keep the old `Sealer` around. Note: reassigning a plain `*Sealer` variable while other goroutines are calling it is a data race; use `atomic.Pointer`.
+
+### Key rotation, worked example
+
+```go
+// Start-up: load every key you still need to read, mark the newest active.
+ring, _ := crypt.NewKeyRing("2025", key2025)
+
+// Later, in the running process (no restart, no extra lock):
+_ = ring.Add("2026", key2026) // every replica can now read 2026 values
+_ = ring.SetActive("2026")    // new writes are tagged "2026"
+
+// Background job: move stored values off the old key.
+for _, row := range rows {
+	kid, err := crypt.SealedKeyID(row.Secret) // reads the header only, no key needed
+	if errors.Is(err, crypt.ErrNoKeyID) || (err == nil && kid != ring.ActiveKid()) {
+		row.Secret, err = ring.Reseal(row.Secret, row.AAD) // same AAD, active key
+		// ... save row
+	}
+}
+
+// When no value reports kid "2025" any more:
+_ = ring.Remove("2025")
+```
+
+`SealedKeyID` returns `ErrNoKeyID` for plain `Seal` output (version 0x01, no kid; a ring still opens it by trying every key, so re-seal it) and `ErrUnsupportedVersion` for formats a ring cannot open. The kid is read from the unauthenticated header: use it to pick values to re-seal, never as proof of anything. Runnable version: [`examples/keyring_rotation`](./examples/keyring_rotation).
 
 ## FAQ
 

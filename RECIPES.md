@@ -121,6 +121,15 @@ pt, _ := ring.Open(oldCt, nil)          // dispatches by kid; reads "2025" key
 ring.Remove("2025")                     // after all data has rotated
 ```
 
+`Add`, `SetActive` and `Remove` are safe while other goroutines use the ring, so rotation needs no restart. To find and move values still on an old key:
+
+```go
+kid, err := crypt.SealedKeyID(ct)       // header only, no key needed
+if errors.Is(err, crypt.ErrNoKeyID) || (err == nil && kid != ring.ActiveKid()) {
+    ct, err = ring.Reseal(ct, aad)      // open with any ring key, seal with the active one
+}
+```
+
 ### (Older alternative) Manual multi-key reader
 
 If you'd rather not embed kid bytes in the ciphertext (older v1.0 style):

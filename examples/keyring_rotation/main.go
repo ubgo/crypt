@@ -5,17 +5,20 @@
 // hand-rolled multi-key reader pattern — this one uses the v1.1
 // built-in.
 //
-// The ring exposes:
+// The ring exposes (all safe to call while other goroutines use it):
 //   - NewKeyRing(activeKid, activeKey)
 //   - Add(kid, key)
 //   - SetActive(kid)
 //   - Remove(kid)
+//   - Reseal: moves a value to the active key
+//   - crypt.SealedKeyID: reads which key sealed a value, without opening it
 //   - Seal: tags ciphertext with active kid
 //   - Open: dispatches by kid
 package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"log"
 
@@ -53,14 +56,33 @@ func main() {
 	pt, _ = ring.Open(new2026, nil)
 	fmt.Printf("opened new: %s\n", pt)
 
-	// After all 2025 data has been re-encrypted (via batch script or
-	// natural turnover), drop the 2025 key.
+	// Batch re-seal: read each stored value's kid without opening it,
+	// and move the ones not on the active key.
+	stored := []string{old, new2026}
+	for i, ct := range stored {
+		kid, err := crypt.SealedKeyID(ct)
+		if err != nil && !errors.Is(err, crypt.ErrNoKeyID) {
+			log.Fatal(err)
+		}
+		if kid == ring.ActiveKid() {
+			continue
+		}
+		if stored[i], err = ring.Reseal(ct, nil); err != nil {
+			log.Fatal(err)
+		}
+		fmt.Printf("\nresealed value %d: kid %q -> %q\n", i, kid, ring.ActiveKid())
+	}
+
+	// Every stored value is on 2026 now: drop the 2025 key.
 	if err := ring.Remove("2025"); err != nil {
 		log.Fatal(err)
 	}
-	fmt.Printf("\nremoved 2025 — now ring has only %s\n", ring.ActiveKid())
+	fmt.Printf("removed 2025 — now ring has only %s\n", ring.ActiveKid())
 
-	// 2025-tagged ciphertexts now fail.
+	pt, _ = ring.Open(stored[0], nil)
+	fmt.Printf("resealed value still opens: %s\n", pt)
+
+	// A copy of the value that was not re-sealed now fails.
 	if _, err := ring.Open(old, nil); err != nil {
 		fmt.Printf("opening orphaned 2025 ct: %v\n", err)
 	}

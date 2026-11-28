@@ -21,7 +21,8 @@ go run .
 2. Seals data — ciphertext is tagged with "2025" in the wire format (version byte 0x03 + kid).
 3. Adds a "2026" key, sets it active.
 4. New seals are tagged "2026"; old seals still read because the ring still holds the "2025" key.
-5. Removes "2025" — orphaned 2025-tagged ciphertexts now fail with `ErrTampered`.
+5. Re-seals the stored values that are not on the active key: `crypt.SealedKeyID` reads each value's kid without opening it, and `ring.Reseal` moves it to "2026".
+6. Removes "2025" — the re-sealed value still opens; a copy that was not re-sealed now fails with `ErrTampered`.
 
 ## Comparison with hand-rolled try-each
 
@@ -56,4 +57,7 @@ func (s *Service) Decrypt(ct string) ([]byte, error) {
 2. Deploy: include the new key as `Add(newKid, newKey)` but leave the old kid as active.
 3. Once all replicas have the new key loaded: deploy with `SetActive(newKid)`.
 4. Watch metrics for old-kid reads. They'll drop off as data naturally rotates (sessions: hours; client secrets: weeks).
-5. After the rotation window: deploy with `Remove(oldKid)`. Any leftover old-kid ciphertext becomes unreadable (or run a batch migration first).
+5. Run a batch job that calls `crypt.SealedKeyID` on each stored value and `ring.Reseal` on those not on the active kid, until none report the old kid.
+6. Deploy with `Remove(oldKid)`. Any leftover old-kid ciphertext becomes unreadable.
+
+The ring may also be changed in a running process instead of by redeploying: `Add`, `SetActive` and `Remove` are safe while other goroutines use it.

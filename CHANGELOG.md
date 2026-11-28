@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- **`KeyRing` is now safe to change while in use.** `Add`, `SetActive` and `Remove` previously wrote the ring's maps and active kid with no synchronisation, so a ring shared between goroutines was only safe if it never changed after setup (a data race under `-race`). The ring now publishes an immutable snapshot through an atomic pointer: `Seal`, `Open` and `ActiveKid` take no lock (one atomic load), writers serialise on a mutex, and one `Seal` always tags its output with the kid of the key that sealed it. Keys can be rotated in a running process. No API or wire-format change. A zero-value `KeyRing` now returns an error instead of panicking; build rings with `NewKeyRing` as before.
+
+### Added
+
+- **`SealedKeyID(ciphertext string) (string, error)`**: reads the kid from a `KeyRing` value's header without opening it, so a job can find values still sealed with an old key. Returns the new sentinel `ErrNoKeyID` for plain `Seal` output (version 0x01) and `ErrUnsupportedVersion` for formats a `KeyRing` cannot open.
+- **`KeyRing.Reseal(ciphertext string, aad []byte) (string, error)`**: opens a value with whichever ring key sealed it and seals it again under the active key with the same associated data.
+
 ## [0.2.0] — 2026-07-03
 
 First coherent release on `main`. (The earlier `v0.1.0` tag points at an orphaned initial-implementation history and is not an ancestor of this line.) The wire format is considered stable from here; the Go API may still see minor refinements before `v1.0.0`.

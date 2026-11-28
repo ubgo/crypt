@@ -55,7 +55,7 @@ Not with this package directly — it targets Node.js, not browsers. The wire fo
 
 See `examples/key_rotation` for a working pattern. Short answer: hold the old key as a "fallback" reader for a window, write new data with the new key, naturally turn over data, then drop the old key.
 
-`v1.1` will ship a built-in `KeyRing` type that automates this with a key-id field in the ciphertext header.
+The built-in `KeyRing` automates this with a key-id field in the ciphertext header, and can be rotated while the process runs. `crypt.SealedKeyID` finds values still on an old key and `KeyRing.Reseal` moves them; see `examples/keyring_rotation`.
 
 ## Why isn't `Seal` a method on a `Key` type?
 
